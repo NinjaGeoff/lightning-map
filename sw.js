@@ -1,6 +1,6 @@
 /* Caches the app shell only. Live strike data (websocket), map tiles and
  * city search are never cached or intercepted. */
-const CACHE = 'strikes-shell-v1';
+const CACHE = 'strikes-shell-v2';
 const SHELL = [
   './',
   'index.html',

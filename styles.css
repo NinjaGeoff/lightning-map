@@ -134,6 +134,14 @@ a { color: var(--accent); }
 .count .k { font-size: 13px; color: var(--muted); }
 .count-cap { grid-column: 1 / -1; font-size: 12px; color: var(--muted); text-align: center; margin-top: -2px; }
 
+.detail { margin-top: 6px; }
+.detail-head { display: flex; align-items: center; justify-content: space-between; }
+.icon-btn { width: 44px; height: 44px; margin: -6px -10px -6px 0; border: 0; border-radius: 12px; background: transparent; display: grid; place-items: center; cursor: pointer; }
+.icon-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.detail-facts { margin-top: 6px; font-size: 15px; font-variant-numeric: tabular-nums; }
+#detail-more:not(:empty) { margin-top: 6px; }
+.sheet.is-detail .nearest, .sheet.is-detail .empty, .sheet.is-detail .counts { display: none !important; }
+
 .gap { margin-top: 8px; font-size: 13px; color: var(--warn); }
 .fine { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 

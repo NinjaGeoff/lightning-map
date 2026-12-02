@@ -89,6 +89,8 @@
   let stormWasClose = false;
   let lastAlertAt = 0;
   let viewBounds = null;
+  let selected = null;     // strike shown in the details card
+  let selectedOthers = 0;  // other strikes within the same tap
 
   // ---------------------------------------------------------------- DOM
   const $ = (id) => document.getElementById(id);
@@ -105,6 +107,8 @@
     locDialog: $('loc-dialog'), locGps: $('loc-gps'), locPick: $('loc-pick'), locQ: $('loc-q'),
     locSearch: $('loc-search'), locResults: $('loc-results'), locMsg: $('loc-msg'), locReset: $('loc-reset'),
     infoDialog: $('info-dialog'),
+    detail: $('detail'), detailClose: $('detail-close'), detailMain: $('detail-main'), detailTime: $('detail-time'),
+    detailFacts: $('detail-facts'), detailMore: $('detail-more'),
   };
 
   // ---------------------------------------------------------------- map
@@ -227,6 +231,7 @@
       ctx.fill();
     }
 
+    drawSelected(now);
     drawHome();
 
     if (!pulses.length || reduceMotion.matches) return false;
@@ -273,6 +278,21 @@
     }
     ctx.restore();
   }
+  function drawSelected(now) {
+    if (!selected || now - selected.t >= MAX_AGE) return;
+    const c = map.latLngToContainerPoint([home.lat, home.lon]);
+    const p = map.latLngToContainerPoint([selected.lat, selected.lon]);
+    ctx.save();
+    ctx.setLineDash([2, 5]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#4cc3ff';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
   function drawHome() {
     const c = map.latLngToContainerPoint([home.lat, home.lon]);
     ctx.beginPath(); ctx.arc(c.x, c.y, 8, 0, Math.PI * 2);
@@ -292,9 +312,9 @@
     return viewBounds.contains([lat, lon]) || viewBounds.contains([lat, lon + 360]) || viewBounds.contains([lat, lon - 360]);
   }
 
-  function addStrike(lat, lon, t, rx) {
+  function addStrike(lat, lon, t, rx, n = 0) {
     const d = distMi(home.lat, home.lon, lat, lon);
-    const s = { lat, lon, t, rx, d };
+    const s = { lat, lon, t, rx, d, n }; // n = number of detecting stations
     if (d <= KEEP_RADIUS_MI) {
       near.push(s);
       if (near.length > NEAR_CAP * 1.25) prune();
@@ -335,13 +355,14 @@
   function rebucketForHome() {
     const all = near.concat(far);
     near = []; far = [];
-    for (const s of all) addStrike(s.lat, s.lon, s.t, 0);
+    for (const s of all) addStrike(s.lat, s.lon, s.t, s.rx, s.n);
+    if (selected && !near.includes(selected) && !far.includes(selected)) selectStrike(null);
     prune();
   }
 
   function saveCache() {
     const cutoff = Date.now() - MAX_AGE;
-    store.set('cache', near.filter((s) => s.t >= cutoff).map((s) => [+s.lat.toFixed(4), +s.lon.toFixed(4), s.t]));
+    store.set('cache', near.filter((s) => s.t >= cutoff).map((s) => [+s.lat.toFixed(4), +s.lon.toFixed(4), s.t, s.n, s.rx]));
     store.set('lastMsg', lastMsg);
   }
   function loadCache() {
@@ -349,7 +370,7 @@
     const arr = store.get('cache', []);
     if (!Array.isArray(arr)) return;
     for (const r of arr) {
-      if (Array.isArray(r) && r[2] >= cutoff) addStrike(r[0], r[1], r[2], 0);
+      if (Array.isArray(r) && r[2] >= cutoff) addStrike(r[0], r[1], r[2], 0, r[3] || 0);
     }
   }
 
@@ -374,7 +395,7 @@
     const minute = Math.floor(now / MIN);
     worldMinutes.set(minute, (worldMinutes.get(minute) || 0) + 1);
 
-    const s = addStrike(lat, lon, t, now);
+    const s = addStrike(lat, lon, t, now, Array.isArray(obj.sig) ? obj.sig.length : 0);
     if (s.d <= 10) maybeAlert(s);
     if (s.d <= KEEP_RADIUS_MI || worldwide) requestDraw();
     scheduleUi();
@@ -611,7 +632,7 @@
     return `${fmtInt(total)} strikes worldwide in the last hour, so the feed is working.`;
   }
 
-  setInterval(() => { if (!paused) { updateUi(); } }, 1000);
+  setInterval(() => { if (!paused) { updateUi(); if (selected) renderDetail(); } }, 1000);
   setInterval(() => { if (!paused) { prune(); requestDraw(); } }, 4000);
   setInterval(() => { if (!paused) saveCache(); }, 60e3);
 
@@ -678,6 +699,71 @@
   el.btnWorld.addEventListener('click', () => setWorldwide(!worldwide, true));
   el.btnHome.addEventListener('click', () => centerOn(home.lat, home.lon, worldwide ? Math.max(map.getZoom(), 3) : 8));
   el.btnInfo.addEventListener('click', () => el.infoDialog.showModal());
+
+  // ---------------------------------------------------------------- tap a strike for details
+  const TAP_RADIUS_PX = 22; // ~44px touch target
+
+  function strikeAt(point) {
+    const now = Date.now();
+    const z = map.getZoom();
+    const worldPx = 256 * Math.pow(2, z);
+    let best = null, bestD = Infinity, hits = 0;
+    for (const list of worldwide ? [far, near] : [near]) {
+      for (const s of list) {
+        if (now - s.t >= MAX_AGE) continue;
+        const p = map.latLngToContainerPoint([s.lat, s.lon]);
+        let dx = p.x - point.x;
+        dx -= Math.round(dx / worldPx) * worldPx; // nearest world copy
+        const dist = Math.hypot(dx, p.y - point.y);
+        if (dist > TAP_RADIUS_PX) continue;
+        hits++;
+        if (dist < bestD - 0.5 || (Math.abs(dist - bestD) <= 0.5 && s.t > best.t)) { best = s; bestD = dist; }
+      }
+    }
+    return { strike: best, others: Math.max(0, hits - 1) };
+  }
+
+  function selectStrike(s, others = 0) {
+    selected = s;
+    selectedOthers = others;
+    el.detail.hidden = !s;
+    el.sheet.classList.toggle('is-detail', !!s);
+    if (s) {
+      renderDetail();
+      // Once the sheet has resized, make sure the strike isn't hidden behind it or the buttons.
+      requestAnimationFrame(() => {
+        if (selected !== s) return;
+        map.panInside([s.lat, s.lon], { paddingTopLeft: [24, 24], paddingBottomRight: [80, sheetHeight() + 24] });
+      });
+    }
+    requestDraw();
+  }
+
+  function renderDetail() {
+    const s = selected;
+    const now = Date.now();
+    if (!s || now - s.t >= MAX_AGE) { selectStrike(null); return; }
+    const d = distMi(home.lat, home.lon, s.lat, s.lon);
+    el.detailMain.textContent = `${fmtMi(d)} ${compass(bearing(home.lat, home.lon, s.lat, s.lon))} of you`;
+    const time = new Date(s.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    el.detailTime.textContent = `${time} · ${fmtAgo(now - s.t)}`;
+    el.detailFacts.textContent = [
+      s.n ? `${s.n} detector stations` : '',
+      s.rx ? `arrived ${Math.max(0, Math.round((s.rx - s.t) / 1000))} s after the strike` : '',
+      coordLabel(s.lat, s.lon),
+    ].filter(Boolean).join(' · ');
+    el.detailMore.textContent = selectedOthers
+      ? `+${selectedOthers} more strike${selectedOthers === 1 ? '' : 's'} at this spot. Zoom in to pick another.`
+      : '';
+  }
+
+  map.on('click', (e) => {
+    if (!el.pickBanner.hidden) return; // choosing a home location
+    const { strike, others } = strikeAt(e.containerPoint);
+    selectStrike(strike, others);
+  });
+  el.detailClose.addEventListener('click', () => selectStrike(null));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) selectStrike(null); });
 
   // ---------------------------------------------------------------- location
   function renderHomeLabel() {
@@ -802,6 +888,8 @@
         worldLastHour: [...worldMinutes.values()].reduce((a, b) => a + b, 0),
         status: el.statusText.textContent,
       }),
+      onScreen: () => near.filter((s) => Date.now() - s.t < MAX_AGE).map((s) => { const pt = map.latLngToContainerPoint([s.lat, s.lon]); return { x: pt.x, y: pt.y, n: s.n, rx: s.rx }; }),
+      tapAt: (lat, lon) => { const pt = map.latLngToContainerPoint([lat, lon]); map.fire('click', { latlng: L.latLng(lat, lon), containerPoint: pt }); return !!selected; },
       inject: (lat, lon, agoMin = 0) => { addStrike(lat, lon, Date.now() - agoMin * MIN, Date.now()); requestDraw(); updateUi(); },
     };
   }

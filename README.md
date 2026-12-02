@@ -6,6 +6,7 @@ A personal, ad-free live lightning map. It's a static web app with no framework,
 - A bottom sheet with the nearest strike (distance, direction, how long ago), strike counts within 10/25/50 mi over the last 15 min, and a trend (approaching / steady / moving away).
 - A **Storm close** banner when any strike lands within 10 mi in the last 30 min (the 30-30 rule). It can also beep or vibrate, but only while the app is open.
 - Rings at 10/25/50 mi, and a toggle between worldwide and near-me views.
+- Tap a strike to see its details: distance and direction from you, exact time, how many detector stations picked it up, how long it took to reach you, and its position. Blitzortung's public feed doesn't include polarity or strength.
 
 > **Not a safety authority.** Lightning data © Blitzortung.org contributors, for private and entertainment use only. Detection networks miss strikes and go offline. If you can hear thunder, go indoors.
 
