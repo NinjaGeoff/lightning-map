@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Strikes</title>
+  <meta name="description" content="Personal, ad-free live lightning map.">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Strikes">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"
+        integrity="sha512-Zcn6bjR/8RZbLEpLIeOwNtzREBAJnUKESxces60Mpoj+2okopSAcSUIUOseddDm0cxnGQzxIR7vJgsLZbdLE3w=="
+        crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="map" aria-label="Lightning map"></div>
+
+  <!-- Map buttons -->
+  <div class="fab-stack">
+    <button id="btn-world" class="fab" type="button" aria-pressed="false" aria-label="Show worldwide strikes" title="Worldwide / near me">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+    </button>
+    <button id="btn-alert" class="fab" type="button" aria-pressed="false" aria-label="Alert me when a storm is close" title="Storm-close alert (while open)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+    </button>
+    <button id="btn-home" class="fab" type="button" aria-label="Center map on my location" title="Center on me">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7.5"/></svg>
+    </button>
+    <button id="btn-info" class="fab" type="button" aria-label="About and disclaimer" title="About">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+    </button>
+  </div>
+
+  <div id="pick-banner" class="pick-banner" hidden>
+    <span>Tap the map to set your location</span>
+    <button id="pick-cancel" type="button">Cancel</button>
+  </div>
+
+  <!-- Bottom sheet -->
+  <section id="sheet" class="sheet" aria-label="Lightning summary">
+    <div class="sheet-top">
+      <div id="status" class="status" role="status">
+        <span class="dot" aria-hidden="true"></span><span id="status-text">Connecting…</span>
+      </div>
+      <button id="btn-loc" class="loc-btn" type="button" aria-label="Change location">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+        <span id="loc-label">Central Arizona</span>
+      </button>
+    </div>
+
+    <div id="storm" class="storm" role="alert" hidden>
+      <strong>Storm close</strong>
+      <span id="storm-text"></span>
+    </div>
+
+    <div id="nearest" class="nearest">
+      <div class="nearest-main">
+        <div class="label">Nearest strike</div>
+        <div id="nearest-value" class="big">—</div>
+        <div id="nearest-sub" class="sub"></div>
+      </div>
+      <div id="trend" class="trend" hidden>
+        <span id="trend-arrow" class="trend-arrow" aria-hidden="true"></span>
+        <span id="trend-text"></span>
+      </div>
+    </div>
+
+    <div id="empty" class="empty" hidden>
+      <div class="empty-title">No strikes within 50 mi in the last hour</div>
+      <div id="empty-sub" class="sub"></div>
+    </div>
+
+    <div class="counts" aria-label="Strikes in the last 15 minutes">
+      <div class="count"><span id="c10" class="n">0</span><span class="k">≤10 mi</span></div>
+      <div class="count"><span id="c25" class="n">0</span><span class="k">≤25 mi</span></div>
+      <div class="count"><span id="c50" class="n">0</span><span class="k">≤50 mi</span></div>
+      <div class="count-cap">last 15 min</div>
+    </div>
+
+    <div id="gap" class="gap" hidden></div>
+    <p class="fine">Not a safety authority. For private/entertainment use only. When thunder roars, go indoors.</p>
+  </section>
+
+  <!-- Location dialog -->
+  <dialog id="loc-dialog" class="dlg" aria-labelledby="loc-title">
+    <form method="dialog" class="dlg-inner" id="loc-form">
+      <h2 id="loc-title">Your location</h2>
+      <p class="dlg-note">Stored only on this device.</p>
+      <button id="loc-gps" type="button" class="btn primary">Use my current location</button>
+      <button id="loc-pick" type="button" class="btn">Tap a spot on the map</button>
+      <label for="loc-q" class="dlg-label">Or search for a city</label>
+      <div class="search-row">
+        <input id="loc-q" type="search" inputmode="search" autocomplete="off" placeholder="e.g. Flagstaff" enterkeyhint="search">
+        <button id="loc-search" type="button" class="btn">Search</button>
+      </div>
+      <ul id="loc-results" class="results"></ul>
+      <p id="loc-msg" class="dlg-msg" role="status"></p>
+      <div class="dlg-actions">
+        <button id="loc-reset" type="button" class="btn ghost">Reset to central Arizona</button>
+        <button value="close" class="btn ghost">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- About dialog -->
+  <dialog id="info-dialog" class="dlg" aria-labelledby="info-title">
+    <form method="dialog" class="dlg-inner">
+      <h2 id="info-title">About Strikes</h2>
+      <p><strong>Not a safety authority.</strong> Lightning detection networks miss strikes and can be delayed or offline. Data is for private, entertainment use only. If you can hear thunder, you are close enough to be struck: go indoors and stay there until 30 minutes after the last thunder.</p>
+      <p>Lightning data © <a href="https://www.blitzortung.org/" target="_blank" rel="noopener">Blitzortung.org</a> contributors, a volunteer network of detector stations. Strike positions are approximate.</p>
+      <p>Dots fade from white to yellow to red over 60 minutes. Rings mark 10, 25 and 50 miles. “Storm close” means a strike within 10 mi in the last 30 minutes (the 30-30 rule).</p>
+      <p>Alerts only work while the app is open on screen. The connection pauses whenever the app is in the background.</p>
+      <p>No ads, no tracking, no accounts. Your location stays in this browser. City search sends only the text you type to Open-Meteo’s geocoding service.</p>
+      <div class="dlg-actions"><button value="close" class="btn primary">OK</button></div>
+    </form>
+  </dialog>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"
+          integrity="sha512-BwHfrr4c9kmRkLw6iXFdzcdWV/PGkVgiIyIWLLlTSXzWQzxuSg4DiQUCpauz/EWjgk5TYQqX/kvn9pG1NpYfqg=="
+          crossorigin="anonymous"></script>
+  <script src="app.js"></script>
+</body>
+</html>
